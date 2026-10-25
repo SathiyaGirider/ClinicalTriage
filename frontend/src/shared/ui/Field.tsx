@@ -7,9 +7,10 @@ export interface FieldProps {
   required?: boolean;
   children: React.ReactElement;
   className?: string;
+  style?: React.CSSProperties;
 }
 
-export function Field({ label, error, hint, required, children, className = "" }: FieldProps) {
+export function Field({ label, error, hint, required, children, className = "", style }: FieldProps) {
   const generatedId = useId();
   const childId = children.props.id || generatedId;
   const errorId = `${childId}-error`;
@@ -29,7 +30,7 @@ export function Field({ label, error, hint, required, children, className = "" }
   });
 
   return (
-    <div className={`field-group ${error ? "has-error" : ""} ${className}`.trim()}>
+    <div className={`field-group ${error ? "has-error" : ""} ${className}`.trim()} style={style}>
       <label htmlFor={childId} className="field-label">
         <span className="field-label-text">{label}</span>
         {required && <span className="field-required" aria-hidden="true">*</span>}

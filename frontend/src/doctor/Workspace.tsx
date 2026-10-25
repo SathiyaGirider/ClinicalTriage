@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, post } from "../shared/api";
-import { AlertTriangleIcon, CheckIcon, FlagIcon, ShieldAlertIcon } from "../shared/icons";
-import { Banner, Button, Card, Dialog, EmptyState, ErrorBox, Loading, StatusPill, useToast } from "../shared/ui";
+import { AlertTriangleIcon, CheckIcon, ShieldAlertIcon } from "../shared/icons";
+import { Banner, Button, Card, Dialog, ErrorBox, Loading, StatusPill, useToast } from "../shared/ui";
 
 type Rx = { drug: string; dose: string; frequency: string; duration: string; instructions: string };
 const emptyRx = (): Rx => ({ drug: "", dose: "", frequency: "", duration: "", instructions: "" });
@@ -31,6 +31,23 @@ const NOTE_TEXT: Record<string, string> = {
   recheck_addendum: "Short clinical re-check added",
   not_pre_screened: "Patient opted out of automated questions (nurse check-in required)",
 };
+
+function formatQuestionKey(k: string): string {
+  if (k === "duration") return "Duration";
+  if (k === "conditions") return "Pre-existing conditions";
+  if (k === "radiation") return "Radiation of pain";
+  if (k === "associated") return "Associated symptoms";
+  if (k === "onset") return "Onset of symptoms";
+  if (k === "severity") return "Reported severity";
+  if (k === "medications") return "Current medications";
+  if (k === "adaptive_1") return "Follow-up question 1";
+  if (k === "adaptive_2") return "Follow-up question 2";
+  if (k.startsWith("adaptive_")) {
+    const num = k.replace("adaptive_", "");
+    return `Follow-up question ${num}`;
+  }
+  return k;
+}
 
 export default function Workspace() {
   const { patientId } = useParams();
@@ -255,7 +272,9 @@ export default function Workspace() {
                         <strong>Answers given:</strong>
                         <ul style={{ margin: "0.25rem 0 0", paddingLeft: "1.2rem" }}>
                           {Object.entries(ws.answers.follow_up_answers).map(([k, v]) => (
-                            <li key={k}>{k}: {String(v)}</li>
+                            <li key={k}>
+                              <span style={{ fontWeight: 600 }}>{formatQuestionKey(k)}:</span> {String(v)}
+                            </li>
                           ))}
                         </ul>
                       </div>

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
 import { AlertTriangleIcon, CheckIcon, ShieldAlertIcon } from "../icons";
 
 export type ToastType = "info" | "success" | "warn" | "error";

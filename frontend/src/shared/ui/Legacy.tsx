@@ -36,7 +36,7 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
   const { t } = useI18n();
   if (!error) return null;
   const offline = error instanceof ApiError && error.offline;
-  const msg = offline ? t("common.offline") : error instanceof Error ? error.message : t("err.generic");
+  const msg = offline ? t("common.offline") : typeof error === "string" ? error : error instanceof Error ? error.message : t("err.generic");
   return (
     <div className="error" role="alert">
       <AlertTriangleIcon width={18} height={18} style={{ flexShrink: 0 }} />

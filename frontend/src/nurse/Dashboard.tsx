@@ -39,6 +39,9 @@ export default function Dashboard() {
 
   // Simulated Scan & Share Modal
   const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [facilityQr, setFacilityQr] = useState<any>(null);
+  const [scanAuthorized, setScanAuthorized] = useState(true);
+  const [scanErr, setScanErr] = useState<unknown>(null);
   const [scanForm, setScanForm] = useState({
     full_name: "",
     age: "",
@@ -47,6 +50,15 @@ export default function Dashboard() {
   });
   const [scanSubmitting, setScanSubmitting] = useState(false);
   const [scanResult, setScanResult] = useState<any>(null);
+
+  const openScanModal = () => {
+    setScanResult(null);
+    setScanErr(null);
+    setScanModalOpen(true);
+    api<any>("/abdm/facility-qr")
+      .then(setFacilityQr)
+      .catch(() => {});
+  };
 
   const load = useCallback(() => {
     const qs = new URLSearchParams();
@@ -113,19 +125,25 @@ export default function Dashboard() {
 
   const submitScanAndShare = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!scanAuthorized) {
+      setScanErr("Patient must explicitly authorize demographic profile sharing.");
+      return;
+    }
     setScanSubmitting(true);
     setScanResult(null);
+    setScanErr(null);
     try {
       const res = await post("/abdm/scan-and-share", {
         full_name: scanForm.full_name.trim(),
         age: Number(scanForm.age),
         gender: scanForm.gender,
         abha_address: scanForm.abha_address.trim(),
+        patient_authorized: true,
       });
       setScanResult(res);
       await load();
     } catch (ex) {
-      setErr(ex);
+      setScanErr(ex);
     } finally {
       setScanSubmitting(false);
     }
@@ -133,14 +151,14 @@ export default function Dashboard() {
 
   const fillDemoScan = () => {
     setScanForm({
-      full_name: "Anitha Kumar",
-      age: "32",
+      full_name: "Asha Kumar",
+      age: "34",
       gender: "female",
-      abha_address: "anitha.kumar@abdm",
+      abha_address: "asha@abdm",
     });
   };
 
-  const setMode = async (b: DoctorBlock, mode: "token" | "nurse") => {
+  const setMode = async (_b: DoctorBlock, mode: "token" | "nurse") => {
     try {
       await post("/queue/order", { session: data!.session, mode });
       await load();
@@ -204,12 +222,9 @@ export default function Dashboard() {
           <Button
             variant="secondary"
             size="small"
-            onClick={() => {
-              setScanResult(null);
-              setScanModalOpen(true);
-            }}
+            onClick={openScanModal}
           >
-            Scan &amp; Share (Simulated)
+            Hospital Scan &amp; Share QR (Demo)
           </Button>
           <select
             aria-label="Session"
@@ -577,11 +592,11 @@ export default function Dashboard() {
         </Field>
       </Dialog>
 
-      {/* Simulated Scan & Share Dialog */}
+      {/* Simulated Facility Scan & Share Registration Desk Modal */}
       <Dialog
         open={scanModalOpen}
         onClose={() => !scanSubmitting && setScanModalOpen(false)}
-        title="Scan & Share Express Registration (Simulation)"
+        title="Hospital Registration Desk — Demo Scan & Share"
         footer={
           <>
             <Button
@@ -596,76 +611,179 @@ export default function Dashboard() {
               onClick={submitScanAndShare}
               disabled={
                 scanSubmitting ||
+                !scanAuthorized ||
                 !scanForm.full_name.trim() ||
                 !scanForm.age ||
                 !scanForm.abha_address.trim()
               }
               loading={scanSubmitting}
             >
-              Process Check-In / Walk-in
+              Authorize &amp; Issue Token
             </Button>
           </>
         }
       >
         <Banner variant="info" style={{ marginBottom: "1rem" }}>
-          ABDM Simulation: Shares <strong>only demographic profile</strong> (name, age, gender, synthetic ABHA).
-          No medical history or health records are shared through Scan &amp; Share.
+          <strong>ABDM Simulation:</strong> In official ABDM workflows, the hospital registration desk displays a facility QR code. Arriving patients scan it using their health app to share demographic info. Medical records and past history are NOT shared through Scan &amp; Share.
         </Banner>
 
-        <div style={{ marginBottom: "0.75rem", display: "flex", justifyContent: "flex-end" }}>
-          <Button variant="ghost" size="small" onClick={fillDemoScan}>
-            Fill Demo Patient
-          </Button>
+        {/* Facility QR Display */}
+        <div
+          style={{
+            border: "1px solid var(--border-strong)",
+            borderRadius: 12,
+            background: "linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)",
+            padding: "1rem",
+            marginBottom: "1rem",
+            display: "flex",
+            gap: "1.25rem",
+            alignItems: "center",
+            boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
+          }}
+        >
+          {/* Facility QR Code Display */}
+          <div
+            style={{
+              background: "#ffffff",
+              border: "2px solid #0b5c4a",
+              borderRadius: 8,
+              padding: "0.5rem",
+              textAlign: "center",
+              flexShrink: 0,
+            }}
+          >
+            <div
+              style={{
+                width: 90,
+                height: 90,
+                margin: "0 auto",
+                background: "repeating-linear-gradient(45deg, #0b5c4a, #0b5c4a 6px, #ffffff 6px, #ffffff 12px)",
+                borderRadius: 4,
+                border: "1px solid #cbd5e1",
+              }}
+              aria-label="Simulated Hospital Facility QR Code"
+            />
+            <div style={{ fontSize: "0.62rem", fontWeight: 700, color: "#0b5c4a", marginTop: 4 }}>
+              FACILITY QR
+            </div>
+          </div>
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div
+              style={{
+                display: "inline-block",
+                background: "#dcfce7",
+                color: "#166534",
+                fontSize: "0.68rem",
+                fontWeight: 700,
+                padding: "2px 6px",
+                borderRadius: 4,
+                marginBottom: 4,
+              }}
+            >
+              DISPLAYED BY HOSPITAL FOR PATIENTS TO SCAN
+            </div>
+            <div style={{ fontWeight: 700, fontSize: "1rem", color: "var(--ink-primary)" }}>
+              {facilityQr?.hospital_name || me?.hospital_name || "LifeLine General Hospital"}
+            </div>
+            <div style={{ fontSize: "0.85rem", color: "var(--ink-secondary)", marginTop: 2 }}>
+              <strong>Desk:</strong> {facilityQr?.counter || (b ? `${b.doctor.name} (${b.doctor.room ?? "Room 101"})` : "OPD Desk 1")}
+            </div>
+            <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)", marginTop: 4 }}>
+              <strong>Purpose:</strong> OPD Express Registration &amp; Token Issuance
+            </div>
+            <div style={{ fontSize: "0.7rem", color: "var(--ink-muted)", fontFamily: "monospace", marginTop: 2 }}>
+              {facilityQr?.facility_code || "FAC-SIM-DESK"}
+            </div>
+          </div>
         </div>
 
-        <form onSubmit={submitScanAndShare}>
-          <Field label="Synthetic ABHA Address" required hint="Must match format: user@abdm or user@demo">
-            <input
-              placeholder="e.g. anitha.kumar@abdm"
-              value={scanForm.abha_address}
-              onChange={(e) => setScanForm({ ...scanForm, abha_address: e.target.value })}
-              required
-            />
-          </Field>
-          <Field label="Full Name" required>
-            <input
-              placeholder="Patient Name"
-              value={scanForm.full_name}
-              onChange={(e) => setScanForm({ ...scanForm, full_name: e.target.value })}
-              required
-            />
-          </Field>
-          <div className="row">
-            <Field label="Age" required style={{ flex: 1 }}>
+        {/* Local Demo Patient Arrival Simulator */}
+        <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: "1rem" }}>
+          <div className="spread" style={{ alignItems: "center", marginBottom: "0.75rem" }}>
+            <strong style={{ fontSize: "0.9rem" }}>Simulate Arriving Patient Scan &amp; Authorization:</strong>
+            <Button variant="ghost" size="small" onClick={fillDemoScan} disabled={scanSubmitting}>
+              Fill Demo (Asha)
+            </Button>
+          </div>
+
+          <form onSubmit={submitScanAndShare}>
+            <Field label="Synthetic ABHA Address" required hint="Must match format: user@abdm or user@demo">
               <input
-                type="number"
-                min={0}
-                max={125}
-                value={scanForm.age}
-                onChange={(e) => setScanForm({ ...scanForm, age: e.target.value })}
+                placeholder="e.g. asha@abdm"
+                value={scanForm.abha_address}
+                onChange={(e) => setScanForm({ ...scanForm, abha_address: e.target.value })}
                 required
               />
             </Field>
-            <Field label="Gender" required style={{ flex: 1 }}>
-              <Select
-                value={scanForm.gender}
-                onChange={(e) => setScanForm({ ...scanForm, gender: e.target.value })}
-                options={[
-                  { value: "female", label: "Female" },
-                  { value: "male", label: "Male" },
-                  { value: "other", label: "Other" },
-                ]}
+            <Field label="Full Name" required>
+              <input
+                placeholder="Patient Full Name"
+                value={scanForm.full_name}
+                onChange={(e) => setScanForm({ ...scanForm, full_name: e.target.value })}
+                required
               />
             </Field>
-          </div>
-        </form>
+            <div className="row">
+              <Field label="Age" required style={{ flex: 1 }}>
+                <input
+                  type="number"
+                  min={0}
+                  max={125}
+                  value={scanForm.age}
+                  onChange={(e) => setScanForm({ ...scanForm, age: e.target.value })}
+                  required
+                />
+              </Field>
+              <Field label="Gender" required style={{ flex: 1 }}>
+                <Select
+                  value={scanForm.gender}
+                  onChange={(e) => setScanForm({ ...scanForm, gender: e.target.value })}
+                  options={[
+                    { value: "female", label: "Female" },
+                    { value: "male", label: "Male" },
+                    { value: "other", label: "Other" },
+                  ]}
+                />
+              </Field>
+            </div>
+
+            {/* Explicit Patient Authorization Step */}
+            <label
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                fontSize: "0.85rem",
+                cursor: "pointer",
+                margin: "0.75rem 0",
+                background: "var(--surface-muted)",
+                padding: "0.5rem 0.75rem",
+                borderRadius: 6,
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={scanAuthorized}
+                onChange={(e) => setScanAuthorized(e.target.checked)}
+                disabled={scanSubmitting}
+              />
+              <span>
+                <strong>Patient Authorization:</strong> Simulated patient explicitly authorizes demographic profile transfer for OPD token issuance.
+              </span>
+            </label>
+          </form>
+        </div>
+
+        <ErrorBox error={scanErr} />
 
         {scanResult && (
           <Banner variant="success" style={{ marginTop: "1rem" }}>
             <strong>{scanResult.action === "walk_in_registered" ? "Walk-In Registered!" : "Arrival Confirmed!"}</strong>
-            <div className="small-text">
+            <div className="small-text" style={{ marginTop: "0.25rem" }}>
               Patient: {scanResult.shared_profile?.name} ({scanResult.shared_profile?.abha_address}) · Token:{" "}
-              {scanResult.token_label ?? "issued"}
+              <strong>{scanResult.token_label ?? scanResult.entry?.token_label ?? "issued"}</strong>
             </div>
           </Banner>
         )}
