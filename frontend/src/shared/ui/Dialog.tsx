@@ -2,10 +2,12 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "./Button";
 
 export interface DialogProps {
-  open: boolean;
+  open?: boolean;
+  isOpen?: boolean;
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
+  footer?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   onConfirm?: () => void;
@@ -15,27 +17,30 @@ export interface DialogProps {
 
 export function Dialog({
   open,
+  isOpen,
   onClose,
   title,
   children,
+  footer,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   onConfirm,
   confirmVariant = "primary",
   busy = false,
 }: DialogProps) {
+  const isDialogActive = open ?? isOpen ?? false;
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!isDialogActive) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy) onClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose, busy]);
+  }, [isDialogActive, onClose, busy]);
 
-  if (!open) return null;
+  if (!isDialogActive) return null;
 
   return (
     <div className="dialog-overlay" onClick={() => !busy && onClose()} aria-hidden="true">
@@ -55,13 +60,19 @@ export function Dialog({
         </div>
         <div className="dialog-body">{children}</div>
         <div className="dialog-footer row" style={{ justifyContent: "flex-end", gap: "0.5rem" }}>
-          <Button variant="outline" size="small" onClick={onClose} disabled={busy}>
-            {cancelLabel}
-          </Button>
-          {onConfirm && (
-            <Button variant={confirmVariant} size="small" onClick={onConfirm} busy={busy}>
-              {confirmLabel}
-            </Button>
+          {footer ? (
+            footer
+          ) : (
+            <>
+              <Button variant="outline" size="small" onClick={onClose} disabled={busy}>
+                {cancelLabel}
+              </Button>
+              {onConfirm && (
+                <Button variant={confirmVariant} size="small" onClick={onConfirm} busy={busy}>
+                  {confirmLabel}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>

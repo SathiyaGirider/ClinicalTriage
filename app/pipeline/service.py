@@ -11,9 +11,9 @@ from fastapi import HTTPException
 from sqlmodel import Session
 
 from app.audit import log_action
-from app.common.schemas import IntakeResult, TriageDecision
+from app.common.schemas import IntakeResult, PatientAdvice, TriageDecision
 from app.intake import session as flow
-from app.models import Appointment, BookingHold, IntakeSessionRow, Patient, User
+from app.models import Appointment, BookingHold, ClinicSession, IntakeSessionRow, Patient, User
 from app.pipeline import store
 from app.pipeline.advice import OUTCOME_EMERGENCY, make_advice, outcome_for
 from app.triage.service import failsafe_decision, reclassify, triage
@@ -28,7 +28,7 @@ def load_session(db: Session, session_id: str, user: User) -> IntakeSessionRow:
         raise HTTPException(404, "Intake session not found")
     if user.role == "patient" and row.patient_id != user.id:
         raise HTTPException(404, "Intake session not found")
-    if user.role in ("nurse", "doctor") and row.created_by != user.id:
+    if user.role in ("nurse", "doctor") and row.created_by != row.patient_id and row.created_by != user.id:
         raise HTTPException(403, "Not your intake session")
     return row
 

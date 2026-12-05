@@ -7,16 +7,18 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   busy?: boolean;
+  loading?: boolean;
   icon?: React.ReactNode;
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ children, variant = "primary", size = "default", busy = false, disabled, icon, className = "", ...props }, ref) => {
+  ({ children, variant = "primary", size = "default", busy = false, loading = false, disabled, icon, className = "", ...props }, ref) => {
+    const isBusy = busy || loading;
     const classes = [
       "btn",
       variant !== "primary" ? variant : "",
       size === "small" ? "small" : size === "large" ? "large" : "",
-      busy ? "busy" : "",
+      isBusy ? "busy" : "",
       className,
     ].filter(Boolean).join(" ");
 
