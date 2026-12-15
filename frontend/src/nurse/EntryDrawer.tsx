@@ -12,6 +12,23 @@ const SCREEN = [
   ["sudden_weakness", "Sudden weakness or numbness", "sudden weakness"], ["confusion", "Confusion", "confused"], ["seizure", "Seizure", "having a seizure now"],
 ];
 
+function formatQuestionKey(k: string): string {
+  if (k === "duration") return "Duration";
+  if (k === "conditions") return "Pre-existing conditions";
+  if (k === "radiation") return "Radiation of pain";
+  if (k === "associated") return "Associated symptoms";
+  if (k === "onset") return "Onset of symptoms";
+  if (k === "severity") return "Reported severity";
+  if (k === "medications") return "Current medications";
+  if (k === "adaptive_1") return "Follow-up question 1";
+  if (k === "adaptive_2") return "Follow-up question 2";
+  if (k.startsWith("adaptive_")) {
+    const num = k.replace("adaptive_", "");
+    return `Follow-up question ${num}`;
+  }
+  return k;
+}
+
 export function CheckInPanel({ entry, onDone }: { entry: QEntry; onDone: (res: any) => void }) {
   const [note, setNote] = useState("");
   const [screenOpen, setScreenOpen] = useState(false);
@@ -165,7 +182,13 @@ export default function EntryDrawer({ entryId, onClose }: { entryId: number; onC
               <details>
                 <summary>Patient's answers {d.answers.assisted ? "(assisted)" : ""}</summary>
                 <p><em>“{d.answers.your_words}”</em></p>
-                <ul className="small-text">{Object.entries(d.answers.follow_up_answers ?? {}).map(([k, v]) => <li key={k}>{k}: {String(v)}</li>)}</ul>
+                <ul className="small-text">
+                  {Object.entries(d.answers.follow_up_answers ?? {}).map(([k, v]) => (
+                    <li key={k}>
+                      <span style={{ fontWeight: 600 }}>{formatQuestionKey(k)}:</span> {String(v)}
+                    </li>
+                  ))}
+                </ul>
                 <p className="small-text">Safety screen: {(d.answers.safety_screen ?? []).join(", ") || "—"}</p>
                 {(d.answers.addenda ?? []).map((a: any, i: number) => <p className="small-text" key={i}>Change ({a.change}, {a.source}): “{a.text}”</p>)}
               </details>

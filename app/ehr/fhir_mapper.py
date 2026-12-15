@@ -88,8 +88,11 @@ def composition_resource(
         "id": f"comp-{doc_type.lower()}-{e.id}",
         "status": "final",
         "type": {
-            "coding": [{"system": "http://snomed.info/sct", "code": type_code, "display": display}],
-            "text": display,
+            "coding": [
+                {"system": "http://snomed.info/sct", "code": type_code, "display": display},
+                {"system": "https://nrces.in/ndhm/fhir/r4/CodeSystem/ndhm-document-types", "code": doc_type, "display": display},
+            ],
+            "text": f"{display} ({doc_type})",
         },
         "category": [
             {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/composition-category", "code": "clinical-note"}]}

@@ -17,12 +17,12 @@ from sqlmodel import Session, select
 from app.abdm_mock import crypto
 from app.abdm_mock.gateway import SIMULATION_DISCLAIMER, get_gateway
 from app.audit import log_action, log_view
-from app.auth.deps import doctor_profile, require_doctor, require_nurse, require_patient, require_staff
+from app.auth.deps import doctor_profile, get_current_user, require_doctor, require_nurse, require_patient, require_staff
 from app.common import timeutil
 from app.db import get_session
 from app.ehr import fhir_mapper
 from app.ehr.adapter import get_adapter
-from app.models import Appointment, ConsentRequest, ConsentStatusHistory, Doctor, Hospital, Patient, User
+from app.models import Appointment, ConsentRequest, ConsentStatusHistory, Doctor, Hospital, IntakeRecord, Patient, User
 
 router = APIRouter(prefix="/abdm", tags=["ABDM Simulation"])
 
@@ -60,6 +60,14 @@ class ScanAndShareIn(BaseModel):
     full_name: str = Field(min_length=1, max_length=120)
     age: int = Field(ge=0, le=125)
     gender: Optional[str] = Field(default="O", max_length=10)
+    patient_authorized: bool = Field(default=True)
+    facility_code: Optional[str] = None
+
+
+class PatientScanAuthorizeIn(BaseModel):
+    doctor_id: Optional[int] = None
+    facility_code: Optional[str] = None
+    authorized: bool = Field(default=True)
 
 
 # -----------------------------------------------------------------------------
@@ -356,8 +364,59 @@ def fetch_consented_records(
 
 
 # -----------------------------------------------------------------------------
-# Simulated Scan & Share (Profile Registration / Check-In)
+# Simulated Scan & Share (Facility QR & Patient Demographic Authorization)
 # -----------------------------------------------------------------------------
+
+@router.get("/facility-qr")
+def get_facility_qr(
+    doctor_id: Optional[int] = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    """
+    Facility-side Scan & Share QR Code.
+    This QR code is displayed by the HOSPITAL / NURSE DESK for patients to scan.
+    Contains strictly facility & desk routing info — NEVER patient data.
+    """
+    doc = None
+    if user.role == "nurse":
+        from app.queue import service as q
+        try:
+            doc = q.get_nurse_assigned_doctor(db, user)
+        except Exception:
+            doc = None
+
+    if not doc and doctor_id:
+        doc = db.get(Doctor, doctor_id)
+
+    if not doc:
+        doc = db.exec(select(Doctor)).first()
+
+    if not doc:
+        raise HTTPException(404, "No clinical facility / doctor found")
+
+    hospital = db.get(Hospital, doc.hospital_id)
+    hosp_name = hospital.name if hospital else "LifeLine General Hospital"
+    room_name = doc.room or "Room 101"
+    fac_code = f"FAC-LL-{doc.hospital_id:03d}-DOC{doc.id:03d}"
+
+    return {
+        "disclaimer": SIMULATION_DISCLAIMER,
+        "is_facility_qr": True,
+        "facility_id": f"IN-HOSP-{doc.hospital_id:04d}",
+        "hospital_id": doc.hospital_id,
+        "hospital_name": hosp_name,
+        "counter": f"{doc.name} · {doc.specialty} ({room_name})",
+        "doctor_id": doc.id,
+        "doctor_name": doc.name,
+        "specialty": doc.specialty,
+        "room": room_name,
+        "facility_code": fac_code,
+        "qr_payload": f"abdm-sim://facility/{fac_code}/desk/{doc.id}?action=register",
+        "purpose": "OPD Registration and Queue Token Issuance",
+        "instructions": "Displayed by the hospital registration desk. Patients scan using their health app to authorize demographic transfer.",
+    }
+
 
 @router.post("/scan-and-share")
 def scan_and_share(
@@ -366,11 +425,19 @@ def scan_and_share(
     db: Session = Depends(get_session),
 ):
     """
-    Simulated Scan and Share OPD check-in.
+    Simulated Scan and Share OPD check-in (Nurse Desk).
+    Requires explicit patient authorization.
     Shares ONLY profile fields (name, age, gender, synthetic ABHA address).
-    NEVER shares health records.
+    NEVER shares or grants access to health records or medical history.
     Finds or registers the patient and confirms arrival or creates a walk-in token.
+    Enforces that tokens cannot be duplicated or reused for already checked-in patients.
     """
+    if not req.patient_authorized:
+        raise HTTPException(
+            400,
+            "Patient must explicitly authorize demographic profile sharing for Scan & Share registration.",
+        )
+
     if not re.match(SYNTHETIC_ABHA_REGEX, req.abha_address):
         raise HTTPException(
             422,
@@ -421,6 +488,12 @@ def scan_and_share(
         )
     ).first()
 
+    recent_intake = db.exec(
+        select(IntakeRecord).where(
+            IntakeRecord.patient_id == user.id,
+        ).order_by(IntakeRecord.id.desc())
+    ).first()
+
     if not appt:
         appt = Appointment(
             patient_id=user.id,
@@ -429,9 +502,13 @@ def scan_and_share(
             date=today,
             type="walk_in",
             status="expected_today",
+            intake_id=recent_intake.id if recent_intake else None,
         )
         db.add(appt)
         db.flush()
+        if recent_intake and not recent_intake.appointment_id:
+            recent_intake.appointment_id = appt.id
+            db.add(recent_intake)
         e = q.create_entry(db, appt, None, False, None)
         log_action(
             db,
@@ -440,7 +517,7 @@ def scan_and_share(
             user.id,
             req.abha_address,
             str(appt.id),
-            "Registered via simulated scan and share",
+            "Registered via patient-authorized simulated scan and share",
             hospital_id=doc.hospital_id,
             commit=False,
         )
@@ -456,14 +533,41 @@ def scan_and_share(
             },
             "action": "walk_in_registered",
             "appointment_id": appt.id,
+            "token_label": e.token_label or appt.token_label,
+            "token_number": e.token_number or appt.token_number,
             **res,
         }
 
-    # Already had a booking today -> confirm arrival
+    # Already had an appointment today -> link recent intake if unlinked
+    if not appt.intake_id and recent_intake:
+        appt.intake_id = recent_intake.id
+        db.add(appt)
+        if not recent_intake.appointment_id:
+            recent_intake.appointment_id = appt.id
+            db.add(recent_intake)
+
     e = q.entry_for_appointment(db, appt.id)
+    if e and e.presence == "present":
+        raise HTTPException(
+            409,
+            "Patient is already checked in for today. Tokens cannot be duplicated or reused.",
+        )
+
     if not e:
         e = q.create_entry(db, appt, None, False, None)
+
     res = q.check_in(db, e, "none", "Confirmed arrival via Scan and Share", nurse)
+    log_action(
+        db,
+        nurse,
+        "abdm_scan_and_share_arrival",
+        user.id,
+        req.abha_address,
+        str(appt.id),
+        "Arrival confirmed via patient-authorized Scan and Share",
+        hospital_id=doc.hospital_id,
+        commit=True,
+    )
     return {
         "disclaimer": SIMULATION_DISCLAIMER,
         "shared_profile": {
@@ -474,5 +578,162 @@ def scan_and_share(
         },
         "action": "arrival_confirmed",
         "appointment_id": appt.id,
+        "token_label": e.token_label or appt.token_label,
+        "token_number": e.token_number or appt.token_number,
+        **res,
+    }
+
+
+@router.post("/scan-and-share/patient-authorize")
+def patient_scan_and_share_authorize(
+    req: PatientScanAuthorizeIn,
+    patient_user: User = Depends(require_patient),
+    db: Session = Depends(get_session),
+):
+    """
+    Patient-initiated ABDM Scan & Share authorization.
+    Patient scans the hospital's facility QR code and authorizes sharing ONLY
+    their basic demographic profile (Name, Age/DOB, Gender, Synthetic ABHA).
+    NEVER shares or grants access to medical history, past diagnoses, or prescriptions.
+    Creates walk-in or confirms today's booking and issues an OPD token.
+    Prevents duplicate token issuance if already checked in today.
+    """
+    if not req.authorized:
+        raise HTTPException(
+            400,
+            "Patient authorization is required to share registration details.",
+        )
+
+    patient_row = db.get(Patient, patient_user.id)
+    if not patient_row:
+        raise HTTPException(404, "Patient profile not found")
+
+    doc = None
+    if req.doctor_id:
+        doc = db.get(Doctor, req.doctor_id)
+    if not doc:
+        doc = db.exec(select(Doctor)).first()
+    if not doc:
+        raise HTTPException(404, "Target doctor / facility desk not found")
+
+    from app.queue import service as q
+    today = timeutil.today()
+
+    # Determine age
+    age = 30
+    if patient_row.dob_or_age:
+        try:
+            if "-" in patient_row.dob_or_age:
+                b_year = int(patient_row.dob_or_age.split("-")[0])
+                age = max(0, today.year - b_year)
+            else:
+                age = int(patient_row.dob_or_age)
+        except Exception:
+            age = 30
+
+    abha = patient_row.abha_address or f"patient{patient_user.id}@abdm"
+
+    # Find today's appointment if exists, else create walk-in
+    appt = db.exec(
+        select(Appointment).where(
+            Appointment.patient_id == patient_user.id,
+            Appointment.doctor_id == doc.id,
+            Appointment.date == today,
+            Appointment.status != "cancelled",
+        )
+    ).first()
+
+    recent_intake = db.exec(
+        select(IntakeRecord).where(
+            IntakeRecord.patient_id == patient_user.id,
+        ).order_by(IntakeRecord.id.desc())
+    ).first()
+
+    if not appt:
+        appt = Appointment(
+            patient_id=patient_user.id,
+            doctor_id=doc.id,
+            hospital_id=doc.hospital_id,
+            date=today,
+            type="walk_in",
+            status="expected_today",
+            intake_id=recent_intake.id if recent_intake else None,
+        )
+        db.add(appt)
+        db.flush()
+        if recent_intake and not recent_intake.appointment_id:
+            recent_intake.appointment_id = appt.id
+            db.add(recent_intake)
+        e = q.create_entry(db, appt, None, False, None)
+        log_action(
+            db,
+            patient_user,
+            "abdm_scan_and_share_authorized",
+            patient_user.id,
+            abha,
+            str(appt.id),
+            "Patient authorized demographic sharing via Scan & Share",
+            hospital_id=doc.hospital_id,
+            commit=False,
+        )
+        db.commit()
+        res = q.check_in(db, e, "none", "Self-registered via hospital Scan & Share", patient_user)
+        return {
+            "disclaimer": SIMULATION_DISCLAIMER,
+            "shared_profile": {
+                "name": patient_user.full_name,
+                "age": age,
+                "gender": "O",
+                "abha_address": abha,
+            },
+            "action": "walk_in_registered",
+            "appointment_id": appt.id,
+            "token_label": e.token_label or appt.token_label,
+            "token_number": e.token_number or appt.token_number,
+            **res,
+        }
+
+    # Already had an appointment today -> link recent intake if unlinked
+    if not appt.intake_id and recent_intake:
+        appt.intake_id = recent_intake.id
+        db.add(appt)
+        if not recent_intake.appointment_id:
+            recent_intake.appointment_id = appt.id
+            db.add(recent_intake)
+
+    e = q.entry_for_appointment(db, appt.id)
+    if e and e.presence == "present":
+        raise HTTPException(
+            409,
+            "Patient is already checked in for today. Tokens cannot be duplicated or reused.",
+        )
+
+    if not e:
+        e = q.create_entry(db, appt, None, False, None)
+
+    res = q.check_in(db, e, "none", "Confirmed arrival via hospital Scan & Share", patient_user)
+    log_action(
+        db,
+        patient_user,
+        "abdm_scan_and_share_authorized",
+        patient_user.id,
+        abha,
+        str(appt.id),
+        "Patient confirmed arrival via hospital Scan & Share",
+        hospital_id=doc.hospital_id,
+        commit=True,
+    )
+    return {
+        "disclaimer": SIMULATION_DISCLAIMER,
+        "shared_profile": {
+            "name": patient_user.full_name,
+            "age": age,
+            "gender": "O",
+            "abha_address": abha,
+        },
+        "action": "arrival_confirmed",
+        "appointment_id": appt.id,
+        "token_label": e.token_label or appt.token_label,
+        "token_number": e.token_number or appt.token_number,
         **res,
     }

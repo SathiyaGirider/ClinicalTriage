@@ -74,6 +74,9 @@ def encrypt_and_sign_bundle(
 
     return {
         "is_simulation": True,
+        "protocol": "ABDM-Simulated-ECDH-AES-GCM-v1",
+        "sender_doctor_id": sender_doctor_id,
+        "recipient_doctor_id": recipient_doctor_id,
         "notice": "ABDM simulated encrypted data transfer. Not connected to ABDM.",
         "encryption_algorithm": "ECDH-NIST-P256 + AES256-GCM",
         "signature_algorithm": "ECDSA-SHA256",
@@ -82,6 +85,19 @@ def encrypt_and_sign_bundle(
         "ciphertext_b64": base64.b64encode(ciphertext).decode("utf-8"),
         "signature_b64": base64.b64encode(signature).decode("utf-8"),
     }
+
+
+def decrypt_and_verify_bundle(
+    encrypted_payload: dict[str, Any],
+    recipient_doctor_id: int,
+    sender_doctor_id: int | None = None,
+) -> dict[str, Any]:
+    sender_id = sender_doctor_id or encrypted_payload.get("sender_doctor_id", 0)
+    return verify_and_decrypt_bundle(
+        encrypted_payload=encrypted_payload,
+        sender_doctor_id=sender_id,
+        recipient_doctor_id=recipient_doctor_id,
+    )
 
 
 def verify_and_decrypt_bundle(
@@ -100,7 +116,10 @@ def verify_and_decrypt_bundle(
     signature = base64.b64decode(encrypted_payload["signature_b64"])
 
     # 1. Verify signature
-    sender_pub.verify(signature, ciphertext, ec.ECDSA(hashes.SHA256()))
+    try:
+        sender_pub.verify(signature, ciphertext, ec.ECDSA(hashes.SHA256()))
+    except Exception as e:
+        raise ValueError(f"Signature verification failed: {e}")
 
     # 2. Derive shared key
     shared_key = recipient_priv.exchange(ec.ECDH(), sender_pub)

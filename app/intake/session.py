@@ -155,11 +155,11 @@ def _adaptive_question(state: dict) -> dict:
     cats = select_adaptive_categories(raw_transcript=_all_text(state), duration=str(state["answers"].get("duration", "")),
                                       known_conditions=state["profile_conditions"])
     bank = [DETERMINISTIC_QUESTIONS[c][lang] for c in cats if c not in ("onset", "history")]
-    bank += [SEVERITY_Q[lang], WORSE_Q[lang], DETERMINISTIC_QUESTIONS["medications"][lang]]
+    bank += [WORSE_Q[lang], DETERMINISTIC_QUESTIONS["medications"][lang]]
     for text in bank:
         if text not in asked_text:
             return _q(key, "adaptive", lang, text=text, source="bank")
-    return _q(key, "adaptive", lang, text=SEVERITY_Q[lang], source="bank")
+    return _q(key, "adaptive", lang, text=WORSE_Q[lang], source="bank")
 
 
 def _next_question(state: dict) -> Optional[dict]:
@@ -284,7 +284,8 @@ def build_intake_result(state: dict, patient_id: str, run_extractor: bool = True
     follow_up = {}
     for q in state["asked"]:
         if q["kind"] == "adaptive" and state["answers"].get(q["key"]):
-            follow_up[q["key"]] = str(state["answers"][q["key"]])
+            label = q.get("question") or q["key"]
+            follow_up[label] = str(state["answers"][q["key"]])
     follow_up["duration"] = _duration_text(state)
     tags = detect_tags(raw_transcript)
     age = state["age"]

@@ -1,11 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, post } from "../shared/api";
-import { useAuth } from "../shared/auth";
 import { ErrorBox } from "../shared/ui";
 import IntakeWizard, { type SessionView } from "../patient/IntakeWizard";
 
 export default function WalkIn() {
-  const { me } = useAuth();
   const [assignedDoc, setAssignedDoc] = useState<{ id: number; name: string; specialty: string; room: string } | null>(null);
   const [f, setF] = useState({ full_name: "", age: "", language: "en" });
   const [created, setCreated] = useState<{ entry: { id: number; token_label: string } } | null>(null);

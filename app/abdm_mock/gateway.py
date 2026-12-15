@@ -176,6 +176,10 @@ class MockGateway(ConsentGateway):
             req.hi_types_json = json.dumps(approved_hi_types)
         req.updated_at = now
         db.add(req)
+        pat = db.get(Patient, patient_user.id)
+        if pat:
+            pat.share_history_consent = True
+            db.add(pat)
 
         history = ConsentStatusHistory(
             consent_request_id=req.id,
@@ -215,6 +219,10 @@ class MockGateway(ConsentGateway):
         req.status = "DENIED"
         req.updated_at = timeutil.now()
         db.add(req)
+        pat = db.get(Patient, patient_user.id)
+        if pat:
+            pat.share_history_consent = False
+            db.add(pat)
 
         history = ConsentStatusHistory(
             consent_request_id=req.id,
@@ -255,6 +263,10 @@ class MockGateway(ConsentGateway):
         req.status = "REVOKED"
         req.updated_at = timeutil.now()
         db.add(req)
+        pat = db.get(Patient, patient_user.id)
+        if pat:
+            pat.share_history_consent = False
+            db.add(pat)
 
         history = ConsentStatusHistory(
             consent_request_id=req.id,
@@ -299,11 +311,11 @@ class MockGateway(ConsentGateway):
 
         # Check status
         if req.status == "REVOKED":
-            return False, "Consent was revoked by patient", req
+            return False, "Consent was revoked by patient (REVOKED)", req
         if req.status == "DENIED":
-            return False, "Consent was denied by patient", req
+            return False, "Consent was denied by patient (DENIED)", req
         if req.status == "REQUESTED":
-            return False, "Consent is pending patient approval", req
+            return False, "Consent is pending patient approval (REQUESTED)", req
 
         # Check expiry on every read
         now = timeutil.now()
@@ -328,6 +340,35 @@ class MockGateway(ConsentGateway):
             return True, "Consent is active and valid", req
 
         return False, f"Invalid consent status: {req.status}", req
+
+    def create_consent_request(
+        self,
+        db: Session,
+        doctor_id: int,
+        hospital_id: int,
+        patient_id: int,
+        purpose: str,
+        hi_types: list[str],
+        date_from: dt.date,
+        date_to: dt.date,
+        duration_hours: int = 24,
+    ) -> ConsentRequest:
+        doc = db.get(Doctor, doctor_id)
+        if not doc:
+            doc = Doctor(id=doctor_id, hospital_id=hospital_id, name="Doctor", specialty="General", area="", lat=0.0, lon=0.0)
+        return self.request_consent(db, doc, patient_id, purpose, hi_types, date_from, date_to, duration_hours)
+
+    def deny_consent_request(self, db: Session, consent_id: int, patient_id: int, reason: str = "Denied") -> ConsentRequest:
+        u = db.get(User, patient_id) or User(id=patient_id, email="", password_hash="", role="patient", full_name="Patient")
+        return self.deny_consent(db, u, consent_id, reason)
+
+    def grant_consent_request(self, db: Session, consent_id: int, patient_id: int, duration_hours: int = 24, approved_hi_types: list[str] | None = None) -> ConsentRequest:
+        u = db.get(User, patient_id) or User(id=patient_id, email="", password_hash="", role="patient", full_name="Patient")
+        return self.grant_consent(db, u, consent_id, duration_hours, approved_hi_types)
+
+    def revoke_consent_request(self, db: Session, consent_id: int, patient_id: int, reason: str = "Revoked") -> ConsentRequest:
+        u = db.get(User, patient_id) or User(id=patient_id, email="", password_hash="", role="patient", full_name="Patient")
+        return self.revoke_consent(db, u, consent_id, reason)
 
 
 def get_gateway() -> ConsentGateway:

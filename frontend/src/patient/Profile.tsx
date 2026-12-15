@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { put } from "../shared/api";
+import { post, put } from "../shared/api";
 import { useAuth } from "../shared/auth";
 import { LANGS, useI18n } from "../shared/i18n";
-import { Banner, Button, Card, ErrorBox, Field, Select } from "../shared/ui";
+import { Banner, Button, Dialog, ErrorBox, Field, Select } from "../shared/ui";
 
 function getInitialDob(dobOrAge?: string | null): string {
   if (!dobOrAge) return "";
@@ -39,6 +39,18 @@ export default function Profile() {
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
+  // Scan & Share simulation states
+  const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [authorized, setAuthorized] = useState(true);
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanResult, setScanResult] = useState<{
+    token_label?: string;
+    token_number?: number;
+    action?: string;
+    shared_profile?: { name: string; age: number; gender: string; abha_address: string };
+  } | null>(null);
+  const [scanErr, setScanErr] = useState<unknown>(null);
+
   // Derive age automatically from DOB in logic
   const calculatedAge = calculateAge(f.dob);
   const displayAge = calculatedAge !== null ? `${calculatedAge} years` : me?.age ? `${me.age} years` : "—";
@@ -65,6 +77,34 @@ export default function Profile() {
       setErr(ex);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSimulatedScan = async () => {
+    if (!authorized) {
+      setScanErr("Authorization required: Please check the box below to authorize sharing your demographic details.");
+      return;
+    }
+    setScanBusy(true);
+    setScanErr(null);
+    try {
+      const res = await post("/abdm/scan-and-share/patient-authorize", {
+        authorized: true,
+      });
+      setScanResult(res);
+    } catch (ex: any) {
+      if (
+        ex?.status === 409 ||
+        (typeof ex?.message === "string" && ex.message.toLowerCase().includes("already checked in"))
+      ) {
+        setScanErr(
+          "Already Registered: You already have an active check-in or OPD token for today. Duplicate registrations are blocked."
+        );
+      } else {
+        setScanErr(ex);
+      }
+    } finally {
+      setScanBusy(false);
     }
   };
 
@@ -135,7 +175,7 @@ export default function Profile() {
 
           <Field
             label="Synthetic ABHA Address (Simulation)"
-            hint="Simulated ABDM handle format: username@abdm or username@demo"
+            hint="Synthetic demo identifier (e.g. asha@abdm). Not connected to live ABDM."
           >
             <input
               type="text"
@@ -159,16 +199,16 @@ export default function Profile() {
         </form>
       </div>
 
-      {/* Simulated ABHA Digital Health Card & Real-World Use Case */}
+      {/* LifeLine Demo Health Profile (ABDM Simulation) */}
       <div className="card" style={{ marginTop: "1.5rem" }}>
-        <div className="spread" style={{ marginBottom: "0.5rem" }}>
-          <h2 style={{ fontSize: "1.2rem", margin: 0 }}>Simulated ABHA Digital Health Card</h2>
-          <span className="pill" style={{ background: "#e0f2fe", color: "#0369a1", fontWeight: 600 }}>
-            ABDM Simulation
+        <div className="spread" style={{ marginBottom: "0.5rem", alignItems: "center" }}>
+          <h2 style={{ fontSize: "1.2rem", margin: 0 }}>LifeLine Demo Health Profile</h2>
+          <span className="pill" style={{ background: "#fef3c7", color: "#92400e", fontWeight: 700, fontSize: "0.75rem", border: "1px solid #fde68a" }}>
+            SIMULATION — NOT CONNECTED TO ABDM
           </span>
         </div>
 
-        {/* Clear clinical use case explanation */}
+        {/* Clear clinical workflow explanation */}
         <div
           style={{
             background: "var(--surface-muted)",
@@ -181,18 +221,16 @@ export default function Profile() {
           }}
         >
           <strong style={{ color: "var(--ink-primary)", display: "block", marginBottom: "0.25rem" }}>
-            Real-World Clinical Use Case: Express OPD "Scan &amp; Share" Check-in
+            Simulated ABDM Scan &amp; Share Workflow
           </strong>
           <span className="muted">
-            In modern Indian hospitals, patients do not fill manual paper slips. Instead, they present this QR code
-            at the registration desk. The triage nurse scans the code via their terminal (
-            <code>Nurse Dashboard &gt; Scan &amp; Share</code>
-            ) to instantly pull verified demographic details (Name, Age/DOB, and Area) and issue an OPD token within
-            seconds.
+            In the intended real-world ABDM workflow, the hospital displays its facility QR code at the registration desk.
+            The patient scans the hospital's QR code using a compatible health app to initiate registration-detail sharing.
+            Use the simulation button below to test this flow locally without a physical camera or live ABDM connection.
           </span>
         </div>
 
-        {/* Digital ID Card Display */}
+        {/* Digital Demo Health Profile Card */}
         <div
           style={{
             border: "1px solid var(--border-strong)",
@@ -214,33 +252,30 @@ export default function Profile() {
           >
             <div>
               <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--primary)", letterSpacing: "0.06em" }}>
-                NATIONAL HEALTH AUTHORITY (SIMULATION)
+                LIFELINE DEMO HEALTH SYSTEM
               </div>
-              <div style={{ fontSize: "0.7rem", color: "var(--ink-muted)" }}>Ayushman Bharat Health Account (ABHA)</div>
+              <div style={{ fontSize: "0.7rem", color: "var(--ink-muted)" }}>
+                Simulated Patient Health Identity (Demo Only)
+              </div>
             </div>
-            <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#166534", background: "#dcfce7", padding: "2px 8px", borderRadius: 4 }}>
-              Active
+            <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#0369a1", background: "#e0f2fe", padding: "2px 8px", borderRadius: 4 }}>
+              Demo Profile
             </div>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "1.25rem",
-            }}
-          >
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--ink-primary)" }}>
-                {f.full_name || me?.full_name || "Patient"}
-              </div>
-              <div style={{ fontSize: "0.88rem", color: "var(--ink-secondary)", marginTop: "0.25rem" }}>
-                <strong>DOB:</strong> {f.dob || "Not specified"} ({displayAge})
-              </div>
-              <div style={{ fontSize: "0.88rem", color: "var(--ink-secondary)", marginTop: "0.2rem" }}>
-                <strong>Area:</strong> {f.area || me?.area || "Chennai"}
+          <div>
+            <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--ink-primary)" }}>
+              {f.full_name || me?.full_name || "Patient"}
+            </div>
+            <div style={{ fontSize: "0.88rem", color: "var(--ink-secondary)", marginTop: "0.35rem" }}>
+              <strong>DOB:</strong> {f.dob || "Not specified"} ({displayAge})
+            </div>
+            <div style={{ fontSize: "0.88rem", color: "var(--ink-secondary)", marginTop: "0.2rem" }}>
+              <strong>Area:</strong> {f.area || me?.area || "Chennai"}
+            </div>
+            <div style={{ marginTop: "0.75rem" }}>
+              <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)", fontWeight: 600 }}>
+                Demo ABHA address (simulated):
               </div>
               <div
                 style={{
@@ -248,7 +283,7 @@ export default function Profile() {
                   fontSize: "0.95rem",
                   fontWeight: 600,
                   color: "var(--primary)",
-                  marginTop: "0.5rem",
+                  marginTop: "0.25rem",
                   padding: "4px 8px",
                   background: "#ffffff",
                   border: "1px solid var(--border-subtle)",
@@ -259,40 +294,115 @@ export default function Profile() {
                 {f.abha_address || me?.abha_address || `${(me?.email || "patient").split("@")[0]}@abdm`}
               </div>
             </div>
+          </div>
 
-            {/* QR Scanner Target */}
-            <div
-              style={{
-                padding: "0.85rem",
-                background: "#ffffff",
-                border: "1px solid var(--border-strong)",
-                borderRadius: 8,
-                textAlign: "center",
-                boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
-              }}
-            >
-              <div style={{ fontSize: "0.7rem", color: "var(--ink-secondary)", fontWeight: 700, letterSpacing: "0.06em", marginBottom: 6 }}>
-                SCAN &amp; SHARE
-              </div>
-              <div
-                style={{
-                  width: 80,
-                  height: 80,
-                  margin: "0 auto",
-                  background: "repeating-linear-gradient(45deg, #0f172a, #0f172a 5px, #ffffff 5px, #ffffff 10px)",
-                  borderRadius: 4,
-                  border: "1px solid #cbd5e1",
-                }}
-                aria-label="Patient ABHA QR Code"
-              />
-              <div style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--primary)", marginTop: 6 }}>
-                ID: {me?.id ? `PT-${me.id}` : "PT-0"}
-              </div>
-              <div style={{ fontSize: "0.62rem", color: "var(--ink-muted)" }}>Scan at Nurse Desk</div>
-            </div>
+          <div
+            style={{
+              marginTop: "1rem",
+              paddingTop: "0.75rem",
+              borderTop: "1px dashed var(--border-subtle)",
+              fontSize: "0.75rem",
+              color: "var(--ink-muted)",
+            }}
+          >
+            * Course project prototype with synthetic data. This simulated profile is NOT a verified government-issued ABHA card.
           </div>
         </div>
+
+        {/* Scan & Share Interactive Simulation Trigger */}
+        <div style={{ marginTop: "1.25rem", display: "flex", justifyContent: "flex-end" }}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setScanResult(null);
+              setScanErr(null);
+              setScanModalOpen(true);
+            }}
+          >
+            Simulate Hospital Scan &amp; Share
+          </Button>
+        </div>
       </div>
+
+      {/* Simulated Hospital QR Scanner & Patient Authorization Modal */}
+      <Dialog
+        isOpen={scanModalOpen}
+        title="Simulated ABDM Scan & Share"
+        onClose={() => setScanModalOpen(false)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setScanModalOpen(false)} disabled={scanBusy}>
+              Close
+            </Button>
+            {!scanResult && (
+              <Button
+                variant="primary"
+                onClick={handleSimulatedScan}
+                disabled={scanBusy}
+                loading={scanBusy}
+              >
+                Authorize &amp; Issue Token
+              </Button>
+            )}
+          </>
+        }
+      >
+        <Banner variant="info" style={{ marginBottom: "1rem" }}>
+          <strong>Local Course-Project Simulation:</strong> Simulates scanning the hospital registration desk QR code at LifeLine General Hospital (OPD Desk 1). In the intended real-world workflow, the hospital displays its facility QR code and the patient scans it to initiate registration-detail sharing. This is a local simulation with synthetic data, not a real camera scan or live ABDM transaction.
+        </Banner>
+
+        <div
+          style={{
+            background: "var(--surface-muted)",
+            border: "1px solid var(--border-subtle)",
+            borderRadius: "var(--radius-md)",
+            padding: "0.85rem",
+            marginBottom: "1rem",
+            fontSize: "0.88rem",
+          }}
+        >
+          <div style={{ fontWeight: 600, color: "var(--ink-primary)", marginBottom: "0.25rem" }}>
+            Demographic Profile to Share:
+          </div>
+          <div className="small-text muted">
+            • <strong>Name:</strong> {f.full_name || me?.full_name || "Patient"}<br />
+            • <strong>Age / DOB:</strong> {displayAge} ({f.dob || "Not specified"})<br />
+            • <strong>Demo ABHA:</strong> {f.abha_address || me?.abha_address || `${(me?.email || "patient").split("@")[0]}@abdm`}
+          </div>
+          <div
+            style={{
+              marginTop: "0.6rem",
+              fontSize: "0.8rem",
+              color: "#0369a1",
+              borderTop: "1px dashed var(--border-subtle)",
+              paddingTop: "0.4rem",
+            }}
+          >
+            <strong>Privacy Boundary:</strong> Only demographic information is shared for OPD queue registration. Medical history, past diagnoses, and prescriptions are NOT accessible via Scan &amp; Share.
+          </div>
+        </div>
+
+        <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.88rem", cursor: "pointer", marginBottom: "1rem" }}>
+          <input
+            type="checkbox"
+            checked={authorized}
+            onChange={(e) => setAuthorized(e.target.checked)}
+            disabled={scanBusy || !!scanResult}
+          />
+          <span>I authorize sharing my demographic profile with the hospital registration desk to generate an OPD queue token.</span>
+        </label>
+
+        <ErrorBox error={scanErr} />
+
+        {scanResult && (
+          <Banner variant="success" style={{ marginTop: "1rem" }}>
+            <strong>OPD Token Issued: {scanResult.token_label ?? `Token #${scanResult.token_number}`}</strong>
+            <div className="small-text" style={{ marginTop: "0.25rem" }}>
+              Action: {scanResult.action === "walk_in_registered" ? "Walk-In Token Issued" : "Arrival Confirmed"} · Patient: {scanResult.shared_profile?.name}
+            </div>
+          </Banner>
+        )}
+      </Dialog>
     </div>
   );
 }

@@ -125,7 +125,7 @@ When explaining how LifeLine was implemented, walk through these 8 concrete engi
 
 ### Step 7: ABDM Privacy & Scan & Share Simulation (`app/abdm_mock/`)
 - **Simulation Scope:** Models official Ayushman Bharat Digital Mission (ABDM) workflows locally without live government credentials.
-- **Scan & Share:** Simulates digital QR check-in on the patient's profile (`PT-{id}`) enabling instant token generation at the nurse desk.
+- **Scan & Share:** Simulates official ABDM facility-side QR workflow. The hospital registration desk displays its facility QR code (`/abdm/facility-qr`). The patient scans the facility QR code via their health app, explicitly authorizes sharing basic demographic details (`/abdm/scan-and-share/patient-authorize`), and the hospital issues an OPD queue token. Medical records and past diagnoses are strictly isolated and never shared via Scan & Share.
 - **Consent Manager:** Outside doctors must file time-bound, purpose-restricted consent requests that the patient explicitly approves or revokes in `/patient/privacy`.
 
 ### Step 8: Frontend Presentation (`frontend/src/`)
@@ -146,15 +146,17 @@ When explaining how LifeLine was implemented, walk through these 8 concrete engi
    - *Deterministic safety rules run first and can never be downgraded by AI.*
    - *Fail-safes escalate toward caution (Same-Day Urgent nurse review).*
 
-### Phase 2: Patient Portal & ABHA QR Code (1.5 Minutes)
+### Phase 2: Patient Portal & Demo Health Profile (1.5 Minutes)
 1. Click **"Patient (Asha)"** on the login page and click **Log in**.
 2. Show the **Patient Home**:
    - Point out the side-by-side action cards: *"Book an appointment"* and *"Start from symptoms"*.
    - Toggle language to **தமிழ் (Tamil)** to highlight regional accessibility, then switch back to English.
 3. Open **Profile** (`/patient/profile`):
    - Show that **Date of Birth** automatically derives the clinical age (*"Current calculated age: 34 years old"*).
-   - Point out the **Simulated ABHA Digital Health Card** and explain the **Scan & Share** use case:
-     > *"At OPD entry, the patient shows this QR code. The nurse scans it to pull verified demographics and generate a queue token in 3 seconds, eliminating paper queues."*
+   - Point out the **LifeLine Demo Health Profile** (clearly marked *“SIMULATION — NOT CONNECTED TO ABDM”* with demo ABHA address *“asha@abdm”*).
+   - Explain the correct **ABDM Scan & Share** concept:
+     > *"In official ABDM, the hospital displays its facility QR code at the registration desk. The patient scans the hospital QR code using their health app, reviews the demographic fields to be shared, and explicitly authorizes the transfer to generate an OPD queue token. Patient medical records are strictly protected and never shared through Scan & Share."*
+   - Click **"Simulate Hospital Scan & Share"** to show the patient authorization prompt, confirming demographic sharing and token issuance.
 4. Open **Privacy** (`/patient/privacy`):
    - Show the ABDM consent inbox and active permissions granting time-bound record access to doctors.
 5. Click **Log out**.
@@ -163,6 +165,7 @@ When explaining how LifeLine was implemented, walk through these 8 concrete engi
 1. Click **"Nurse (Adyar)"** and click **Log in**.
 2. Point out:
    - **Header Context:** Strictly scoped to Dr. Meena Raghavan (General Medicine, Room 101).
+   - **Hospital Scan & Share QR (Demo):** Click the header button to display the hospital's simulated facility QR code, facility desk routing, and simulated patient authorization check-in.
    - **Needs Attention Bar:** High-urgency alerts pinned to the top.
    - **Queue Table:** Live patient order with chief complaints, arrival types (walk-in vs booked), and wait times.
 3. Click a patient row to open the clinical drawer:

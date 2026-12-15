@@ -70,7 +70,32 @@ def patient_workspace(patient_id: int, appointment_id: Optional[int] = None, use
     appt = next((a for a in appts if a.id == appointment_id), None) if appointment_id else None
     appt = appt or next((a for a in appts if a.date == timeutil.today() and a.status not in ("completed",)), None) or (appts[0] if appts else None)
     try:
-        history = view_for_doctor(get_adapter(db).get_encounters(patient_id), doc.id, True, p.share_history_consent)
+        from app.models import ConsentRequest
+        from app.abdm_mock.gateway import get_gateway
+        has_consent = False
+        active_req = db.exec(
+            select(ConsentRequest).where(
+                ConsentRequest.doctor_id == doc.id,
+                ConsentRequest.patient_id == patient_id,
+                ConsentRequest.status == "GRANTED",
+            ).order_by(ConsentRequest.id.desc())
+        ).first()
+        if active_req:
+            valid, _, _ = get_gateway().check_consent_validity(db, active_req.id, doc.id, patient_id)
+            if valid:
+                has_consent = True
+        elif p.share_history_consent:
+            revoked_or_denied = db.exec(
+                select(ConsentRequest).where(
+                    ConsentRequest.doctor_id == doc.id,
+                    ConsentRequest.patient_id == patient_id,
+                    ConsentRequest.status.in_(["REVOKED", "DENIED", "EXPIRED"]),
+                ).order_by(ConsentRequest.id.desc())
+            ).first()
+            if not revoked_or_denied:
+                has_consent = True
+
+        history = view_for_doctor(get_adapter(db).get_encounters(patient_id), doc.id, True, has_consent)
     except AccessDenied:
         raise HTTPException(403, "No access")
     log_view(db, user, patient_id, audit_scope(history))
